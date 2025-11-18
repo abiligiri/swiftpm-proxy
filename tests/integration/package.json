@@ -1,0 +1,17 @@
+{
+  "name": "swiftpm-proxy-integration-tests",
+  "version": "1.0.0",
+  "description": "Integration tests for SwiftPM Proxy",
+  "scripts": {
+    "test": "ts-node publish-test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.2"
+  },
+  "dependencies": {
+    "@aws-sdk/client-codeartifact": "^3.600.0",
+    "@aws-sdk/client-sts": "^3.600.0"
+  }
+}

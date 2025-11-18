@@ -1,0 +1,5 @@
+{
+  "acknowledgements": {
+    "aws-cdk:enableDiffNoFail": "true"
+  }
+}

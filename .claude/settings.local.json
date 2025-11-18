@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npm run build:*)",
+      "Bash(npx cdk:*)",
+      "Bash(aws logs tail:*)",
+      "Bash(aws logs:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
