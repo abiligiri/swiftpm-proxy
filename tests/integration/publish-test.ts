@@ -7,9 +7,13 @@ import {
   PackageFormat
 } from '@aws-sdk/client-codeartifact';
 import { STSClient, AssumeRoleCommand } from '@aws-sdk/client-sts';
-import { execSync } from 'child_process';
-import { writeFileSync, mkdirSync, rmSync, existsSync } from 'fs';
+import { execSync, exec } from 'child_process';
+import { writeFileSync, mkdirSync, rmSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
+import { promisify } from 'util';
+
+const execAsync = promisify(exec);
 
 interface TestConfig {
   domain: string;
@@ -42,6 +46,25 @@ class SwiftPackagePublishTest {
 
   private logError(message: string) {
     console.error(`\x1b[31m✗\x1b[0m ${message}`);
+  }
+
+  private async execCommand(
+    command: string,
+    cwd: string,
+    env?: NodeJS.ProcessEnv
+  ): Promise<string> {
+    try {
+      const { stdout, stderr } = await execAsync(command, {
+        cwd,
+        env: env || process.env,
+      });
+      if (stderr) {
+        this.log(`Command stderr: ${stderr}`);
+      }
+      return stdout;
+    } catch (error: any) {
+      throw new Error(`Command "${command}" failed: ${error.message}\n${error.stderr || ''}`);
+    }
   }
 
   private async getExistingVersions(): Promise<string[]> {
@@ -248,25 +271,109 @@ final class ${this.config.packageName}Tests: XCTestCase {
   }
 
   private async verifyPackageViaProxy(version: string): Promise<void> {
-    this.log('Verifying package is accessible via proxy...');
+    this.log('Verifying package is accessible via proxy using Swift PM...');
 
-    const packagePath = `${this.config.packageScope}/${this.config.packageName}`;
-    const url = `${this.config.proxyUrl}/${packagePath}`;
+    const testDir = join(tmpdir(), `verify-proxy-${Date.now()}`);
+    const registryConfigDir = join(testDir, '.swiftpm-registry');
 
-    const response = await fetch(url);
+    try {
+      // Create test directories
+      mkdirSync(testDir, { recursive: true });
+      mkdirSync(registryConfigDir, { recursive: true });
 
-    if (!response.ok) {
-      throw new Error(`Failed to fetch package from proxy: ${response.status} ${response.statusText}`);
+      // Create Package.swift that depends on the published package
+      const packageSwift = `// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "ProxyVerifier",
+    platforms: [.macOS(.v13)],
+    dependencies: [
+        .package(id: "${this.config.packageScope}.${this.config.packageName}",
+                 exact: "${version}")
+    ],
+    targets: [
+        .target(
+            name: "ProxyVerifier",
+            dependencies: [
+                .product(name: "${this.config.packageName}",
+                        package: "${this.config.packageScope}.${this.config.packageName}")
+            ]
+        )
+    ]
+)
+`;
+
+      writeFileSync(join(testDir, 'Package.swift'), packageSwift);
+      this.log(`Created test Package.swift depending on ${this.config.packageScope}.${this.config.packageName}@${version}`);
+
+      // Create isolated registry configuration environment
+      const env = {
+        ...process.env,
+        SWIFTPM_REGISTRY_PATH: registryConfigDir,
+      };
+
+      // Logout from any existing registry (in isolated config)
+      this.log('Configuring isolated Swift registry environment...');
+      try {
+        await this.execCommand('swift package-registry logout', testDir, env);
+      } catch (error) {
+        // Logout might fail if not logged in, which is fine
+        this.log('No previous registry login to logout from (expected)');
+      }
+
+      // Set proxy as the registry (no authentication required for read-only access)
+      this.log(`Setting proxy as registry: ${this.config.proxyUrl}`);
+      await this.execCommand(
+        `swift package-registry set "${this.config.proxyUrl}"`,
+        testDir,
+        env
+      );
+
+      // Resolve package via proxy
+      this.log('Resolving package dependencies via proxy...');
+      const resolveOutput = await this.execCommand('swift package resolve', testDir, env);
+      this.log(`Resolve output: ${resolveOutput.trim()}`);
+
+      // Verify Package.resolved was created and contains our package
+      const resolvedPath = join(testDir, 'Package.resolved');
+      if (!existsSync(resolvedPath)) {
+        throw new Error('Package.resolved was not created');
+      }
+
+      const resolvedContent = readFileSync(resolvedPath, 'utf-8');
+      const resolvedData = JSON.parse(resolvedContent);
+
+      // Check if our package is in the resolved dependencies
+      const packageIdentity = `${this.config.packageScope}.${this.config.packageName}`;
+      const foundPin = resolvedData.pins?.find((pin: any) =>
+        pin.identity === packageIdentity &&
+        pin.state?.version === version
+      );
+
+      if (!foundPin) {
+        this.log(`Package.resolved content: ${resolvedContent}`);
+        throw new Error(
+          `Package ${packageIdentity}@${version} not found in Package.resolved`
+        );
+      }
+
+      // Verify .build directory contains the package
+      const buildPath = join(testDir, '.build', 'repositories');
+      if (!existsSync(buildPath)) {
+        throw new Error('Package was not downloaded to .build directory');
+      }
+
+      this.logSuccess(`Package ${packageIdentity}@${version} successfully resolved via proxy`);
+      this.log(`Package registry: ${this.config.proxyUrl}`);
+      this.log(`Resolved package location: ${foundPin.location || 'N/A'}`);
+    } finally {
+      // Cleanup test directory
+      if (existsSync(testDir)) {
+        rmSync(testDir, { recursive: true, force: true });
+        this.log('Cleaned up verification test directory');
+      }
     }
-
-    const data = await response.json() as any;
-
-    if (!data.releases || !data.releases[version]) {
-      throw new Error(`Version ${version} not found in proxy response`);
-    }
-
-    this.logSuccess(`Package version ${version} is accessible via proxy`);
-    this.log(`Package URL: ${data.releases[version].url}`);
   }
 
   private cleanup() {

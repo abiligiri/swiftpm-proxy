@@ -249,7 +249,14 @@ export class SwiftPmProxyStack extends cdk.Stack {
         dataTraceEnabled: true,
         metricsEnabled: true,
       },
-      binaryMediaTypes: ['application/octet-stream', 'application/zip'],
+      binaryMediaTypes: [
+        'application/zip',
+        'application/gzip',
+        'application/x-gzip',
+        'application/octet-stream',
+        'application/x-tar',
+        'application/x-compressed',
+      ],
     });
 
     // Create Lambda integration

@@ -5,7 +5,8 @@
       "Bash(npm run build:*)",
       "Bash(npx cdk:*)",
       "Bash(aws logs tail:*)",
-      "Bash(aws logs:*)"
+      "Bash(aws logs:*)",
+      "Bash(npm test)"
     ],
     "deny": [],
     "ask": []

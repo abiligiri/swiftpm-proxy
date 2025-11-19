@@ -154,10 +154,17 @@ export const handler = async (
 
     // Get response body
     const contentType = response.headers.get('content-type') || '';
-    const isBinary =
-      contentType.includes('application/octet-stream') ||
-      contentType.includes('application/zip') ||
-      contentType.includes('application/gzip');
+
+    // Detect binary content based on content-type
+    // Text content includes: JSON, plain text, Swift files, etc.
+    // Binary content includes: zip, gzip, octet-stream, etc.
+    const isTextContent =
+      contentType.includes('application/json') ||
+      contentType.includes('text/') ||
+      contentType.includes('application/swift') ||
+      contentType === '';  // Empty content-type, treat as text for safety
+
+    const isBinary = !isTextContent;
 
     let body: string;
     let isBase64Encoded = false;
@@ -166,8 +173,10 @@ export const handler = async (
       const buffer = await response.arrayBuffer();
       body = Buffer.from(buffer).toString('base64');
       isBase64Encoded = true;
+      console.log(`Binary response: ${buffer.byteLength} bytes, content-type: ${contentType}`);
     } else {
       body = await response.text();
+      console.log(`Text response: ${body.length} characters, content-type: ${contentType}`);
     }
 
     // Build response headers
@@ -176,9 +185,10 @@ export const handler = async (
     };
 
     // Forward certain headers from CodeArtifact response
+    // Note: Content-Length and Content-Encoding are excluded because API Gateway
+    // handles them automatically when using isBase64Encoded
     const responseHeadersToForward = [
-      'Content-Length',
-      'Content-Encoding',
+      'Content-Version',
       'ETag',
       'Last-Modified',
       'Cache-Control',
