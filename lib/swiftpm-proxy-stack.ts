@@ -256,6 +256,8 @@ export class SwiftPmProxyStack extends cdk.Stack {
         'application/octet-stream',
         'application/x-tar',
         'application/x-compressed',
+        // Swift Package Registry specific media types
+        'application/vnd.swift.registry.v1+zip',
       ],
     });
 

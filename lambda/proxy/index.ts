@@ -137,7 +137,12 @@ export const handler = async (
     };
 
     // Forward relevant headers from the client
-    const headersToForward = ['Accept', 'Accept-Encoding', 'Content-Type'];
+    // Note: We do NOT forward Accept-Encoding because:
+    // 1. If we forward it, CodeArtifact may return gzip-compressed content
+    // 2. Node.js fetch() automatically decompresses gzip responses
+    // 3. This changes the checksum, causing Swift PM to reject the package
+    // By not forwarding Accept-Encoding, CodeArtifact returns uncompressed content
+    const headersToForward = ['Accept', 'Content-Type'];
     for (const header of headersToForward) {
       const headerValue = event.headers[header] || event.headers[header.toLowerCase()];
       if (headerValue) {
